@@ -178,7 +178,11 @@
   {"value":{"title":"ab","nul":0},"err":"input.nul must be null"},
   {"value":{"title":null},"err":"input.title must be string"},
   {"value":[],"err":"input must be object"},
-  {"value":"x","err":"input must be object"}
+  {"value":"x","err":"input must be object"},
+  {"value":{"title":"ab","n":9007199254740992},"err":"input.n must be an integer from -9007199254740991 to 9007199254740991"},
+  {"value":{"title":"ab","n":-12345678901234567890},"err":"input.n must be an integer from -9007199254740991 to 9007199254740991"},
+  {"value":{"title":"ab","any":9007199254740993},"err":"input.any fits none of the shapes it may take"},
+  {"value":{"title":"ab","any":9007199254740991},"err":null}
  ],
  "input_schema": {"additionalProperties":false,"properties":{"at":{"type":"string"},"n":{"maximum":5,"minimum":1,"type":"integer"},"p":{"exclusiveMaximum":1,"exclusiveMinimum":0,"type":"number"},"tags":{"items":{"enum":["a","b"],"type":"string"},"maxItems":2,"minItems":1,"type":"array"},"title":{"maxLength":3,"minLength":2,"type":"string"},"k":{"const":{"x":[1,2]}},"any":{"anyOf":[{"type":"string"},{"minimum":10,"type":"integer"}]},"free":{"additionalProperties":{"type":"boolean"},"type":"object"},"nul":{"type":"null"}},"required":["title"],"type":"object"},
  "first_json": [

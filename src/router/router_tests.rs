@@ -1203,6 +1203,7 @@
             ("metadata", json!("x"), "metadata must be an object"),
             ("confirm", json!("yes"), "confirm must be true or false"),
             ("max_tokens", json!(2.5), "max_tokens must be a whole number from 1 to 128000, got 2.5."),
+            ("max_tokens", json!("5"), r#"max_tokens must be a whole number from 1 to 128000, got "5"."#),
             ("model", json!(7), "lookup: model must be a model name"),
         ];
         for (field, value, why) in as_json {
@@ -2540,6 +2541,45 @@ For travel times, run scripts/route.py.
         }
         assert!(st.reserve("late", None, "d", at(101)).is_ok());
         assert_eq!(st.reserve("keep", None, "d", at(102)).err().as_deref(), Some("this store has asked 1 times in 60000 ms"));
+    }
+
+    #[tokio::test(flavor = "current_thread")]
+    async fn a_stores_count_for_today_stays_while_ten_thousand_other_stores_ask() {
+        let e = engine();
+        let m = fake(seq(vec![]));
+        let now = Instant::now();
+        let limits = RouterLimits { per_day: Some(2), ..Default::default() };
+        let st = client(&e, RouterOptions { limits, ..both(&m) }).router.clone();
+        assert!(st.reserve("keep", Some("t1"), "2026-12-03", now).is_ok());
+        assert!(st.reserve("keep", Some("t2"), "2026-12-03", now).is_ok());
+        for i in 0..10_000 {
+            let _ = st.reserve(&format!("s{i}"), Some("t"), "2026-12-03", now);
+        }
+        assert_eq!(st.reserve("keep", Some("t3"), "2026-12-03", now).err().as_deref(), Some("this store has asked 2 times today"));
+        assert!(st.reserve("east", Some("t"), "2026-12-04", now).is_ok());
+        assert_eq!(
+            st.reserve("keep", Some("t3"), "2026-12-03", now).err().as_deref(),
+            Some("this store has asked 2 times today"),
+            "a copy whose zone is a day ahead leaves this store's day as it is"
+        );
+        assert_eq!(st.counts.lock().unwrap().days.map.len(), 10_002);
+        assert!(st.reserve("keep", Some("t4"), "2026-12-04", now).is_ok());
+    }
+
+    #[tokio::test(flavor = "current_thread")]
+    async fn the_day_counts_hold_a_hundred_thousand_stores_and_then_the_one_that_asked_longest_ago_leaves() {
+        let e = engine();
+        let m = fake(seq(vec![]));
+        let t0 = Instant::now();
+        let limits = RouterLimits { per_day: Some(1), ..Default::default() };
+        let st = client(&e, RouterOptions { limits, ..both(&m) }).router.clone();
+        for i in 0..100_001u64 {
+            let _ = st.reserve(&format!("s{i}"), None, "2026-12-03", t0 + Duration::from_secs(i * 61));
+        }
+        let end = t0 + Duration::from_secs(7_000_000);
+        assert_eq!(st.counts.lock().unwrap().days.map.len(), 100_000);
+        assert_eq!(st.reserve("s1", None, "2026-12-03", end).err().as_deref(), Some("this store has asked 1 times today"));
+        assert!(st.reserve("s0", None, "2026-12-03", end).is_ok());
     }
 
     #[tokio::test(flavor = "current_thread")]

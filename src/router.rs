@@ -12,6 +12,8 @@ pub(crate) const EXCHANGE_ANSWER_CHARS: usize = 300;
 pub(crate) const SPEAKER_MAX_BYTES: usize = 256;
 pub(crate) const EFFORTS: [&str; 5] = ["low", "medium", "high", "xhigh", "max"];
 pub(crate) const ROUTER_MAPS_MAX: usize = 10_000;
+pub(crate) const ROUTER_DAYS_MAX: usize = 100_000;
+const WHOLE_MAX: u64 = (1 << 53) - 1;
 pub(crate) const TOKEN_COUNTS_MAX: usize = 256;
 pub(crate) const SKILLS_EXPORT_VERSION: u64 = 1;
 pub(crate) const MAX_TIMER_MS: u64 = 2_147_483_647;
@@ -645,7 +647,7 @@ impl RouterState {
             counts: std::sync::Mutex::new(Counts {
                 answers: Bounded::new(ROUTER_MAPS_MAX),
                 windows: Bounded::new(ROUTER_MAPS_MAX),
-                days: Bounded::new(ROUTER_MAPS_MAX),
+                days: Bounded::new(ROUTER_DAYS_MAX),
             }),
         }
     }
@@ -809,7 +811,7 @@ impl RouterState {
             w.push(now);
             c.windows.set_fresh(store.to_string(), w, |ts| ts.iter().all(|t| now.saturating_duration_since(*t) >= l.window));
         }
-        c.days.set_fresh(store.to_string(), (day.to_string(), today + 1), |d| d.0.as_str() < day);
+        c.days.set(store.to_string(), (day.to_string(), today + 1));
         Ok(Reservation { state: self.clone(), answer, budget, started: now })
     }
 }
@@ -1367,10 +1369,9 @@ fn check_skill(def: &serde_json::Value, st: &RouterState) -> Result<SkillDefinit
         }
         if let Some(m) = o.get("max_tokens") {
             let Some(n) = m.as_f64().filter(|n| n.fract() == 0.0 && (1.0..=f64::from(MODEL_MAX_TOKENS)).contains(n)) else {
-                return Err(format!(
-                    "{name}: max_tokens must be a whole number from 1 to {MODEL_MAX_TOKENS}, got {}.",
-                    js_string(Some(m))
-                ));
+                // Text is shown in quotes, as the other two clients show it: "5" is not the number 5.
+                let got = if m.is_string() { js_json(m) } else { js_string(Some(m)) };
+                return Err(format!("{name}: max_tokens must be a whole number from 1 to {MODEL_MAX_TOKENS}, got {got}."));
             };
             kept.insert("max_tokens".into(), serde_json::json!(n as u32));
         }
@@ -1504,6 +1505,9 @@ fn input_error(v: &serde_json::Value, s: &serde_json::Value, at: &str) -> Option
             other => other.as_str().into_iter().collect(),
         };
         if !ts.iter().any(|t| is_type(v, t)) {
+            if ts.contains(&"integer") && v.as_f64().is_some_and(|n| n.fract() == 0.0) {
+                return Some(format!("{at} must be an integer from -{WHOLE_MAX} to {WHOLE_MAX}"));
+            }
             return Some(format!("{at} must be {}", ts.join(" or ")));
         }
     }
@@ -1586,7 +1590,7 @@ fn is_type(v: &serde_json::Value, t: &str) -> bool {
         "object" => v.is_object(),
         "array" => v.is_array(),
         "string" => v.is_string(),
-        "integer" => v.as_f64().is_some_and(|n| n.fract() == 0.0),
+        "integer" => v.as_f64().is_some_and(|n| n.fract() == 0.0 && n.abs() <= WHOLE_MAX as f64),
         "number" => v.is_number(),
         "boolean" => v.is_boolean(),
         "null" => v.is_null(),

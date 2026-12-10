@@ -7,7 +7,7 @@ use serde_json::{json, Map, Value};
 use std::sync::Arc;
 
 /// The version of the sleep's texts, steps and rules.
-pub const SLEEP_VERSION: &str = "1.0.3";
+pub const SLEEP_VERSION: &str = "1.0.4";
 
 const SLEEP_DIGEST: &str = r#"You are the sleep of {being}. While {being} sleeps, you read part {k} of {n} of what happened
 since its last sleep. Almost all of it will be let go: every line stays in long-term memory, where a

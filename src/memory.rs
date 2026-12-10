@@ -473,7 +473,7 @@ impl Client {
         self.request(reqwest::Method::GET, &format!("/api/v1/won/usage?days={days}"), None, None).await
     }
 
-    /// One page of the memories behind a [`Client::revisions`] count.
+    /// Asks for one page of the memories behind a [`Client::revisions`] count. The service refuses this call (400): it answers the counts.
     pub async fn revisions_page(
         &self, user_id: impl Into<Option<&str>>, include: &str, limit: impl Into<Option<usize>>, before: impl Into<Option<&str>>,
         skip_ids: Option<&[String]>,
