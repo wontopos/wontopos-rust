@@ -79,7 +79,7 @@ impl RecallResponse {
         memories_from(self.long_term.get("memories"))
     }
 
-    /// The memories from the rooms (from Scroll 2 on).
+    /// The memories from the rooms (Scroll 2's).
     pub fn room_memories(&self) -> Vec<Memory> {
         memories_from(self.extra.get("rooms").and_then(|r| r.get("memories")))
     }
@@ -113,10 +113,14 @@ pub struct Turn {
 /// Typed options for [`Client::search_opts`].
 #[derive(Debug, Clone, Default)]
 pub struct SearchOpts {
-    /// Re-ask passes, 0-3.
+    /// Re-ask passes, 0-3: each adds up to `limit` memories not yet returned, and the passes stop early
+    /// only when one finds nothing new or fails. Raise it when the first answer falls short, not on every search.
     pub verify: Option<u8>,
     /// Image memories the answer may carry, 0-5 (default 1).
     pub max_images: Option<usize>,
+    /// Each match widened to the passage of its conversation. `None`, nothing is sent and the model
+    /// decides: Scroll 2 widens and Tablet 2 does not. A `speaker` filter turns it off.
+    pub expand: Option<bool>,
 }
 
 /// Typed options for [`Client::recall_opts`] and [`Client::recall_rooms`].
@@ -148,7 +152,7 @@ pub struct RecallOpts {
     pub include_superseded: Option<bool>,
 }
 
-/// Which rooms a look goes through: the last three days, each in three parts.
+/// Which rooms a look goes through: the last three days, each in three parts. Scroll 2 keeps them.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Rooms {
     All,

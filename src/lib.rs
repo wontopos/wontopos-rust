@@ -86,7 +86,8 @@ const CODE_TAG: &str = " [code: ";
 const CONFLICTS_WITH_TAG: &str = " [conflicts_with: ";
 const REASON_TAG: &str = " [reason: ";
 const RESETS_AT_TAG: &str = " [resets_at: ";
-const CARRIED: [&str; 4] = [CODE_TAG, CONFLICTS_WITH_TAG, REASON_TAG, RESETS_AT_TAG];
+const OUTCOME_TAG: &str = " [outcome: ";
+const CARRIED: [&str; 5] = [CODE_TAG, CONFLICTS_WITH_TAG, REASON_TAG, RESETS_AT_TAG, OUTCOME_TAG];
 
 fn carried_value(v: &str) -> bool {
     !v.is_empty() && v.len() <= 128 && v.bytes().all(|b| b.is_ascii_graphic() && b != b'[' && b != b']')
@@ -99,9 +100,9 @@ fn take_carried<'a>(message: &'a str, tag: &str) -> Option<(&'a str, &'a str)> {
     carried_value(value).then(|| (&message[..at], value))
 }
 
-fn split_carried(message: &str) -> (&str, [Option<&str>; 4]) {
+fn split_carried(message: &str) -> (&str, [Option<&str>; 5]) {
     let mut text = message;
-    let mut got = [None; 4];
+    let mut got = [None; 5];
     for i in (0..CARRIED.len()).rev() {
         if let Some((t, v)) = take_carried(text, CARRIED[i]) {
             text = t;
@@ -111,7 +112,7 @@ fn split_carried(message: &str) -> (&str, [Option<&str>; 4]) {
     (text, got)
 }
 
-fn api_error(status: u16, mut message: String, carried: [Option<&str>; 4]) -> WosError {
+fn api_error(status: u16, mut message: String, carried: [Option<&str>; 5]) -> WosError {
     if split_carried(&message).0.len() != message.len() {
         message.push('.');
     }
@@ -287,6 +288,12 @@ impl WosError {
     /// When a used-up subscription week resets (RFC 3339), on a 402.
     pub fn resets_at(&self) -> Option<&str> {
         self.carried(3)
+    }
+    /// On a 409 for a repeated idempotency key, what became of the first attempt: `"unknown"` when
+    /// whether it was stored is not known (check, then send it again under a new key), `"stored"` when
+    /// it was stored and only its answer was not kept (do not send it again). `None` on any other error.
+    pub fn outcome(&self) -> Option<&str> {
+        self.carried(4)
     }
 }
 
@@ -584,6 +591,7 @@ impl Client {
         if let Some(s) = &opts.since {
             obj.insert("since".into(), serde_json::json!(check_id(s, "since")?));
         }
+        no_rooms_in(&obj, &self.model, "room")?;
         let v = self.post("/api/v1/memory/sleep", serde_json::Value::Object(obj)).await?;
         Ok(keep_records(v, "memories"))
     }

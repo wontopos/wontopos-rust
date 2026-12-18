@@ -396,7 +396,8 @@ impl Refusal {
         let field = |k: &str| self.error.as_ref().and_then(|e| e.get(k)).and_then(|c| c.as_str());
         let conflicts_with = if self.status == 409 { field("conflicts_with").map(strip_controls) } else { None };
         let billing = |k: &str| if self.status == 402 { field(k) } else { None };
-        api_error(self.status, message, [field("code"), conflicts_with.as_deref(), billing("reason"), billing("resets_at")])
+        let outcome = if self.status == 409 { field("outcome") } else { None };
+        api_error(self.status, message, [field("code"), conflicts_with.as_deref(), billing("reason"), billing("resets_at"), outcome])
     }
 }
 
@@ -422,10 +423,7 @@ impl Client {
 
     pub(crate) fn preflight(&self) -> Result<(), WosError> {
         if !self.model.is_empty() && !valid_model(&self.model) {
-            return Err(WosError::Api {
-                status: 400,
-                message: format!("invalid model name: {:?} (letters, digits, '.', '_', '-' only)", self.model),
-            });
+            return Err(invalid_model(&self.model));
         }
         self.check_api_key()?;
         if self.base_url.chars().any(|c| js_space(c) || matches!(c, '\0'..='\x1f' | '\x7f' | '\\')) {

@@ -21,6 +21,9 @@ impl Client {
     fn memory_tools_on(&self, preset: &'static MemoryPreset, user_id: Option<&str>, rooms: Option<Rooms>) -> Result<MemoryTools, WosError> {
         if let Some(r) = &rooms {
             r.check()?;
+            if *r != Rooms::None {
+                no_rooms(preset.model, "rooms")?;
+            }
         }
         Ok(MemoryTools {
             store: self.uid(user_id)?,
@@ -442,7 +445,6 @@ impl MemoryTools {
         if self.sleep && self.files.lock().unwrap_or_else(|e| e.into_inner()).is_none() {
             self.load().await?;
         }
-        let assistant = self.assistant_name(true).await;
         let look = LookOpts {
             rooms: self.rooms.clone(),
             tz: None,
@@ -450,13 +452,17 @@ impl MemoryTools {
             own_words: Some(self.own_words.unwrap_or(self.preset.own_words)),
             diversity: self.diversity.or(self.preset.diversity).map(String::from),
         };
-        let question = if self.preset.live {
-            let turns = self.client.history(self.store.as_str()).await.unwrap_or_default();
-            live_question(&turns, &asked, now_ms())
-        } else {
-            question.to_string()
+        let opened = async {
+            let question = if self.preset.live {
+                let turns = self.client.history(self.store.as_str()).await.unwrap_or_default();
+                live_question(&turns, &asked, now_ms())
+            } else {
+                question.to_string()
+            };
+            self.client.open_work(&question, Some(self.store.as_str()), &look).await
         };
-        let w = self.client.open_work(&question, Some(self.store.as_str()), &look).await?;
+        let (assistant, w) = tokio::join!(self.assistant_name(true), opened);
+        let w = w?;
         let id = w.get("work_id").and_then(|v| v.as_str()).unwrap_or_default().to_string();
         *self.lock() =
             Some(OpenWork { id: id.clone(), ids: Default::default(), held: Vec::new(), photos: Default::default() });
@@ -483,11 +489,14 @@ impl MemoryTools {
             "Write the query as the memory would read, a short statement of who and what (\"Theo likes to eat...\"), ",
             "one idea at a time, in any language. New memories are numbered on. Uses a step (5 in all)."
         ));
-        search.insert("rooms".into(), json!({"type": "string"}));
-        search_text.push_str(concat!(
-            " rooms: look only in parts of the last three days: m0 this morning (06-14), a0 this afternoon (14-22), n0",
-            " tonight (22-06), m1/a1/n1 yesterday, m2/a2/n2 the day before, or all. Omit it to look everywhere."
-        ));
+        // The model these tools run on: its rooms are offered only where it keeps them.
+        if has_rooms(&self.client.model) {
+            search.insert("rooms".into(), json!({"type": "string"}));
+            search_text.push_str(concat!(
+                " rooms: look only in parts of the last three days: m0 this morning (06-14), a0 this afternoon (14-22), n0",
+                " tonight (22-06), m1/a1/n1 yesterday, m2/a2/n2 the day before, or all. Omit it to look everywhere."
+            ));
+        }
         let tools = [
             (
                 "memory_deeper",
@@ -1048,3 +1057,4 @@ pub(crate) fn said_lines(said: &[Said]) -> String {
 
 #[cfg(test)] mod memory_seen_tests;
 #[cfg(test)] mod memory_usage_tests;
+#[cfg(test)] mod rooms_tests;

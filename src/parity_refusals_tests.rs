@@ -24,6 +24,9 @@ async fn rust_says(c: &Client, case: &str) -> Option<String> {
         "update: empty content" => said(c.update("m1", "", "u").await),
         "search: limit 0" => said(c.search("q", "u", 0).await),
         "search: limit 1000" => said(c.search("q", "u", 1000).await),
+        "search: expand text" => said(c.search_with("q", "u", 10, json!({"expand": "yes"})).await),
+        "search: expand and verify 9" => said(c.search_with("q", "u", 10, json!({"verify": 9, "expand": "yes"})).await),
+        "search: limit 0 and expand text" => said(c.search_with("q", "u", 0, json!({"expand": "yes"})).await),
         "recall: limit 0" => said(c.recall_opts("q", "u", &RecallOpts { limit: Some(0), ..Default::default() }).await),
         "recall: limit 1000" => said(c.recall_opts("q", "u", &RecallOpts { limit: Some(1000), ..Default::default() }).await),
         "get: no id" => said(c.get("u", "").await),
@@ -61,6 +64,19 @@ async fn rust_says(c: &Client, case: &str) -> Option<String> {
         "forget_image: no id" => said(c.forget_image("u", "", false).await),
         "get_image: no id" => said(c.get_image("u", "").await),
         "recall: rooms bad" => said(c.recall_rooms("q", "u", "kitchen", &RecallOpts::default()).await),
+        "recall: rooms on a model with none" => said(c.recall_rooms("q", "u", "m0", &RecallOpts::default()).await),
+        "recall: room on a model with none" => said(c.recall_opts("q", "u", &RecallOpts { room: Some("n1".into()), ..Default::default() }).await),
+        "open_work: rooms on a model with none" => said(c.open_work("q", "u", &LookOpts { rooms: Some(Rooms::All), ..Default::default() }).await),
+        "work_search: rooms on a model with none" => {
+            said(c.work_search("w-1", "q", "u", &LookOpts { rooms: Some(Rooms::from(vec!["m0", "a0"])), ..Default::default() }).await)
+        }
+        "sleep_read: room on a model with none" => said(c.sleep_read("u", &SleepReadOpts { room: Some("n1".into()), ..Default::default() }).await),
+        "open_work: rooms on a model with none, max_images 99" => {
+            said(c.open_work("q", "u", &LookOpts { rooms: Some(Rooms::All), max_images: Some(99), ..Default::default() }).await)
+        }
+        "recall: rooms on a model with none, max_images 9" => {
+            said(c.recall_rooms("q", "u", "m0", &RecallOpts { max_images: Some(9), ..Default::default() }).await)
+        }
         "why: no id" => said(c.why("", "u").await),
         "around: no id" => said(c.around("", "u", &AroundOpts::default()).await),
         "lineage: no id" => said(c.lineage("u", "").await),
@@ -69,14 +85,15 @@ async fn rust_says(c: &Client, case: &str) -> Option<String> {
 }
 
 /// The cases whose argument the signatures here take in another shape: a store or a count given as text, a fraction,
-/// a time zone on one recall (set on the client here), and a segment that is not a `Segment`.
-const NOT_HERE: [&str; 6] = [
+/// a time zone on one recall (set on the client here), a segment that is not a `Segment`, and a flag given as text.
+const NOT_HERE: [&str; 7] = [
     "add: store not text",
     "search: limit 2.5",
     "search: limit text",
     "recall: tz 99",
     "add_bulk: segment not a dict",
     "add_bulk: segment unknown key",
+    "sleep_read: room on a model with none, include_superseded text",
 ];
 
 fn segs(texts: Vec<&str>, speaker: Option<&str>) -> BulkOpts {

@@ -156,11 +156,11 @@
             assert!(code.is_none() && with.is_none(), "{m:?} carries nothing");
         }
         assert_eq!(only("x [conflicts_with: s] [code: c]"), (Some("c".into()), None, "[409] x [conflicts_with: s]".into()));
-        let e = crate::api_error(409, "x".into(), [Some("a b"), Some("team-a"), None, None]);
+        let e = crate::api_error(409, "x".into(), [Some("a b"), Some("team-a"), None, None, None]);
         assert_eq!((e.code(), e.conflicts_with()), (None, Some("team-a")));
-        let e = crate::api_error(409, "said [code: fake]".into(), [None; 4]);
+        let e = crate::api_error(409, "said [code: fake]".into(), [None; 5]);
         assert_eq!((e.code(), e.to_string().as_str()), (None, "[409] said [code: fake]."));
-        let e = crate::api_error(410, "gone".into(), [Some("sleep_expired"), None, None, None]);
+        let e = crate::api_error(410, "gone".into(), [Some("sleep_expired"), None, None, None, None]);
         assert_eq!((e.code(), e.conflicts_with(), e.to_string().as_str()), (Some("sleep_expired"), None, "[410] gone"));
     }
 

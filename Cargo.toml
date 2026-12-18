@@ -1,8 +1,8 @@
 [package]
 name = "wontopos"
-version = "2.2.55"
+version = "2.2.56"
 edition = "2021"
-rust-version = "1.83"
+rust-version = "1.85"
 license = "MIT OR Apache-2.0"
 description = "Wontopos — long-term memory for AI agents. Identical recall in every language, ~100× lower LLM bill."
 homepage = "https://wontopos.com"

@@ -2630,3 +2630,26 @@ For travel times, run scripts/route.py.
         assert!(wos.ask("q", None, &turn("2")).await.unwrap().ok);
         assert_eq!(local.seen().iter().map(format_of).collect::<Vec<_>>(), ["json_schema", "json_schema"]);
     }
+
+    #[tokio::test(flavor = "current_thread")]
+    async fn a_skills_instructions_are_given_to_the_caller_by_their_bytes_and_never_counted() {
+        let e = engine();
+        let picked = || decide(json!({"skill": "lookup", "input": "{\"query\":\"x\"}"}));
+        let m = fake_counting(seq(vec![picked(), reply("Sunny."), picked(), reply("Sunny.")]), |_| 600);
+        let wos = client(&e, both(&m));
+        let long = SkillDefinition {
+            instructions: Some("Answer from what you are given, and say where it came from. ".repeat(10)),
+            ..web()
+        };
+        let bytes = long.instructions.as_ref().unwrap().len() as u64;
+        wos.add_skill(long.clone(), None).await.unwrap();
+        assert!(wos.ask("q", None, &opts()).await.unwrap().ok);
+        assert!(wos.ask("q", None, &opts()).await.unwrap().ok);
+        let skills: Vec<ModelCall> = m.calls().into_iter().filter(|c| c.purpose == CallPurpose::Skill).collect();
+        assert_eq!(skills.len(), 2);
+        for s in &skills {
+            assert_eq!(s.system_tokens, Some(bytes), "the caller marks the instructions for the cache from their bytes");
+            assert!(s.user.contains("Input:"), "the turn itself goes out: {}", s.user);
+        }
+        assert!(m.counts().iter().all(|c| c.purpose != CallPurpose::Skill), "no call is spent counting a skill");
+    }

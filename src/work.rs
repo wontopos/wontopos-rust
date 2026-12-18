@@ -16,6 +16,7 @@ impl Client {
         if let Some(d) = &opts.diversity {
             obj.insert("diversity".into(), serde_json::json!(check_diversity(d)?));
         }
+        no_rooms_in(&obj, &self.model, "rooms")?;
         self.work("open", obj).await
     }
 
@@ -31,6 +32,7 @@ impl Client {
         let mut obj = self.work_body(work_id, user_id.into())?;
         obj.insert("query".into(), serde_json::json!(check_id(query, "query")?));
         self.look(&mut obj, opts.rooms.as_ref(), opts.tz)?;
+        no_rooms_in(&obj, &self.model, "rooms")?;
         self.work("search", obj).await
     }
 

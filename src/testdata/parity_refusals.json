@@ -92,6 +92,27 @@
    "typescript_says": "limit must be an integer between 5 and 20, got \"5\". Out of range is refused rather than adjusted, so a short answer always means the store was short."
   },
   {
+   "case": "search: expand text",
+   "python": "mem.search('q', 'u', expand='yes')",
+   "typescript": "mem.search('q', 'u', 10, {expand: 'yes'})",
+   "python_says": "expand must be true or false, got \"yes\".",
+   "typescript_says": "expand must be true or false, got \"yes\"."
+  },
+  {
+   "case": "search: expand and verify 9",
+   "python": "mem.search('q', 'u', verify=9, expand='yes')",
+   "typescript": "mem.search('q', 'u', 10, {verify: 9, expand: 'yes'})",
+   "python_says": "verify must be an integer between 0 and 3, got 9.",
+   "typescript_says": "verify must be an integer between 0 and 3, got 9."
+  },
+  {
+   "case": "search: limit 0 and expand text",
+   "python": "mem.search('q', 'u', 0, expand='yes')",
+   "typescript": "mem.search('q', 'u', 0, {expand: 'yes'})",
+   "python_says": "expand must be true or false, got \"yes\".",
+   "typescript_says": "expand must be true or false, got \"yes\"."
+  },
+  {
    "case": "recall: limit 0",
    "python": "mem.recall('q', 'u', limit=0)",
    "typescript": "mem.recall('q', 'u', {limit: 0})",
@@ -111,6 +132,62 @@
    "typescript": "mem.recall('q', 'u', {rooms: 'kitchen'})",
    "python_says": "rooms must be \"all\" or room names like \"m0\" (this morning) or \"a1\" and \"n1\" (yesterday afternoon and night), got \"kitchen\".",
    "typescript_says": "rooms must be \"all\" or room names like \"m0\" (this morning) or \"a1\" and \"n1\" (yesterday afternoon and night), got \"kitchen\"."
+  },
+  {
+   "case": "recall: rooms on a model with none",
+   "python": "mem.recall('q', 'u', rooms='m0')",
+   "typescript": "mem.recall('q', 'u', {rooms: 'm0'})",
+   "python_says": "model \"tablet-2\" has no rooms (the last three days by part of the day are Scroll 2's): leave out rooms and room.",
+   "typescript_says": "model \"tablet-2\" has no rooms (the last three days by part of the day are Scroll 2's): leave out rooms and room."
+  },
+  {
+   "case": "recall: room on a model with none",
+   "python": "mem.recall('q', 'u', room='n1')",
+   "typescript": "mem.recall('q', 'u', {room: 'n1'})",
+   "python_says": "model \"tablet-2\" has no rooms (the last three days by part of the day are Scroll 2's): leave out rooms and room.",
+   "typescript_says": "model \"tablet-2\" has no rooms (the last three days by part of the day are Scroll 2's): leave out rooms and room."
+  },
+  {
+   "case": "open_work: rooms on a model with none",
+   "python": "mem.open_work('q', 'u', rooms='all')",
+   "typescript": "mem.openWork('q', 'u', {rooms: 'all'})",
+   "python_says": "model \"tablet-2\" has no rooms (the last three days by part of the day are Scroll 2's): leave out rooms.",
+   "typescript_says": "model \"tablet-2\" has no rooms (the last three days by part of the day are Scroll 2's): leave out rooms."
+  },
+  {
+   "case": "work_search: rooms on a model with none",
+   "python": "mem.work_search('w-1', 'q', 'u', rooms=['m0', 'a0'])",
+   "typescript": "mem.workSearch('w-1', 'q', 'u', {rooms: ['m0', 'a0']})",
+   "python_says": "model \"tablet-2\" has no rooms (the last three days by part of the day are Scroll 2's): leave out rooms.",
+   "typescript_says": "model \"tablet-2\" has no rooms (the last three days by part of the day are Scroll 2's): leave out rooms."
+  },
+  {
+   "case": "sleep_read: room on a model with none",
+   "python": "mem.sleep_read('u', room='n1')",
+   "typescript": "mem.sleepRead('u', {room: 'n1'})",
+   "python_says": "model \"tablet-2\" has no rooms (the last three days by part of the day are Scroll 2's): leave out room.",
+   "typescript_says": "model \"tablet-2\" has no rooms (the last three days by part of the day are Scroll 2's): leave out room."
+  },
+  {
+   "case": "open_work: rooms on a model with none, max_images 99",
+   "python": "mem.open_work('q', 'u', rooms='all', max_images=99)",
+   "typescript": "mem.openWork('q', 'u', {rooms: 'all', maxImages: 99})",
+   "python_says": "max_images must be an integer between 0 and 5, got 99.",
+   "typescript_says": "maxImages must be an integer between 0 and 5, got 99."
+  },
+  {
+   "case": "recall: rooms on a model with none, max_images 9",
+   "python": "mem.recall('q', 'u', rooms='m0', max_images=9)",
+   "typescript": "mem.recall('q', 'u', {rooms: 'm0', maxImages: 9})",
+   "python_says": "max_images must be an integer between 0 and 5, got 9.",
+   "typescript_says": "maxImages must be an integer between 0 and 5, got 9."
+  },
+  {
+   "case": "sleep_read: room on a model with none, include_superseded text",
+   "python": "mem.sleep_read('u', room='n1', include_superseded='yes')",
+   "typescript": "mem.sleepRead('u', {room: 'n1', includeSuperseded: 'yes'})",
+   "python_says": "include_superseded must be true or false, got \"yes\".",
+   "typescript_says": "includeSuperseded must be true or false, got \"yes\"."
   },
   {
    "case": "recall: tz 99",

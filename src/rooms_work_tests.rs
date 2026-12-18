@@ -236,7 +236,7 @@
     #[tokio::test(flavor = "current_thread")]
     async fn recall_with_rooms_sends_them_with_the_clock() {
         let (base, seen) = scripted(vec![]);
-        let mem = Client::with_base_url(KEY, &base).with_tz(9.0).unwrap();
+        let mem = Client::with_base_url(KEY, &base).with_model("scroll-2").with_tz(9.0).unwrap();
         let counts = RecallOpts { limit: Some(20), context_limit: Some(0), ..Default::default() };
         mem.recall_rooms("q", "u", ["a1", "n1"], &counts).await.unwrap();
         mem.with_tz(-4.0).unwrap().recall_rooms("q", "u", Rooms::All, &RecallOpts::default()).await.unwrap();
@@ -247,7 +247,7 @@
         assert_eq!(
             seen[0].body,
             json!({"user_id": "u", "query": "q", "limit": 20, "context_limit": 0,
-                   "rooms": ["a1", "n1"], "tz_offset_minutes": 540, "tz": 9})
+                   "rooms": ["a1", "n1"], "tz_offset_minutes": 540, "tz": 9, "short_term_limit": 50})
         );
         assert_eq!(seen[1].body["rooms"], "all");
         assert_eq!(seen[1].body["tz_offset_minutes"], -240);
@@ -283,7 +283,7 @@
     #[tokio::test(flavor = "current_thread")]
     async fn rooms_with_no_clock_go_on_the_stores_and_a_name_that_is_not_a_room_is_refused() {
         let (base, seen) = scripted(vec![]);
-        let mem = Client::with_base_url(KEY, &base);
+        let mem = Client::with_base_url(KEY, &base).with_model("scroll-2");
         let none = RecallOpts::default();
         mem.recall_rooms("q", "u", Rooms::All, &none).await.unwrap();
         {
@@ -393,7 +393,7 @@
             (200, numbered),
             (200, r#"{"work_id":"w-1","pieces":[]}"#),
         ]);
-        let mem = Client::with_base_url(KEY, &base).with_tz(9.0).unwrap();
+        let mem = Client::with_base_url(KEY, &base).with_model("scroll-2").with_tz(9.0).unwrap();
         let rooms = LookOpts { rooms: Some(["m0", "a0"].into()), ..Default::default() };
         let w = mem.open_work("what should I cook", "u", &rooms).await.unwrap();
         assert_eq!(w["memories"][0]["n"], 1);
@@ -485,7 +485,7 @@
     async fn sleep_read_turns_a_room_name_into_the_day_and_slot_and_pages_by_cursor() {
         let page1 = r#"{"memories":[{"id":"a","content":"x","tokens":3}],"exhausted":false,"next_cursor":{"after":"t","ids":["a"]}}"#;
         let (base, seen) = scripted(vec![(200, page1), (200, r#"{"memories":[],"exhausted":true,"next_cursor":null}"#)]);
-        let mem = Client::with_base_url(KEY, &base).with_tz(9.0).unwrap();
+        let mem = Client::with_base_url(KEY, &base).with_model("scroll-2").with_tz(9.0).unwrap();
         let p = mem
             .sleep_read("u", &SleepReadOpts { room: Some("n1".into()), budget_tokens: Some(500), ..Default::default() })
             .await
@@ -1834,4 +1834,213 @@
                 "/api/v1/memory/work/around"
             ]
         );
+    }
+
+
+    fn no_rooms_said(model: &str, named: &str) -> String {
+        format!("model \"{model}\" has no rooms (the last three days by part of the day are Scroll 2's): leave out {named}.")
+    }
+
+    const SERVICE_NO_ROOMS: &str = "this model has no rooms (the last three days by part of the day are Scroll 2's): \
+                                    leave out rooms and room; to look in a span of time give the dates (time_from and \
+                                    time_to, or event_from and event_to)";
+
+    #[tokio::test(flavor = "current_thread")]
+    async fn a_room_named_on_a_model_other_than_scroll_2_is_refused_before_sending() {
+        let (base, seen) = scripted(vec![]);
+        let mem = Client::with_base_url(KEY, &base).with_tz(9.0).unwrap();
+        let none = RecallOpts::default();
+        let one = RecallOpts { room: Some("n0".into()), ..Default::default() };
+        let all = LookOpts { rooms: Some(Rooms::All), ..Default::default() };
+        let said = [
+            ("rooms and room", refusal(mem.recall_rooms("q", "u", "m0", &none).await)),
+            ("rooms and room", refusal(mem.recall_rooms("q", "u", ["a1", "n1"], &none).await)),
+            ("rooms and room", refusal(mem.recall_rooms("q", "u", Rooms::All, &none).await)),
+            ("rooms and room", refusal(mem.recall_opts("q", "u", &one).await)),
+            ("rooms and room", refusal(mem.recall_rooms("q", "u", ["n0", "n1"], &one).await)),
+            ("rooms and room", refusal(mem.recall_with("q", "u", json!({"rooms": "m0"})).await)),
+            ("rooms and room", refusal(mem.recall_with("q", "u", json!({"room": {"days_ago": 0, "slot": 0}})).await)),
+            ("rooms", refusal(mem.open_work("q", "u", &all).await)),
+            ("rooms", refusal(mem.work_search("w-1", "q", "u", &LookOpts { rooms: Some("m0".into()), ..Default::default() }).await)),
+            ("room", refusal(mem.sleep_read("u", &SleepReadOpts { room: Some("n1".into()), ..Default::default() }).await)),
+        ];
+        for (named, got) in said {
+            assert_eq!(got, no_rooms_said("tablet-2", named));
+        }
+        let copy = Client::with_base_url(KEY, &base).with_model("scroll-2").with_model("tablet-1");
+        assert_eq!(
+            refusal(copy.recall_rooms("q", "u", "m0", &none).await),
+            no_rooms_said("tablet-1", "rooms and room"),
+            "the model a copy names is the one it goes out on"
+        );
+        assert_eq!(count(&seen), 0);
+    }
+
+    #[tokio::test(flavor = "current_thread")]
+    async fn on_a_model_other_than_scroll_2_a_call_that_names_no_room_goes_out_as_before() {
+        let (base, seen) = scripted(vec![(200, r#"{"work_id":"w-1","memories":[]}"#); 7]);
+        let mem = Client::with_base_url(KEY, &base).with_tz(9.0).unwrap();
+        let none = RecallOpts::default();
+        mem.recall_opts("q", "u", &none).await.unwrap();
+        mem.recall_rooms("q", "u", Rooms::None, &none).await.unwrap();
+        mem.open_work("q", "u", &LookOpts { rooms: Some(Rooms::None), ..Default::default() }).await.unwrap();
+        mem.work_search("w-1", "q", "u", &LookOpts::default()).await.unwrap();
+        mem.sleep_read("u", &SleepReadOpts { days_ago: Some(1), ..Default::default() }).await.unwrap();
+        mem.with_model("scroll-2").recall_rooms("q", "u", "m0", &none).await.unwrap();
+        mem.with_model("Scroll-2").recall_rooms("q", "u", Rooms::All, &none).await.unwrap();
+        {
+            let seen = seen.lock().unwrap();
+            assert!(seen[0].body.get("rooms").is_none());
+            assert_eq!(seen[1].body["rooms"], false);
+            assert_eq!(seen[2].body["rooms"], false);
+            assert!(seen[3].body.get("rooms").is_none());
+            assert_eq!(seen[4].body, json!({"user_id": "u", "tz_offset_minutes": 540, "days_ago": 1}));
+            assert_eq!((&seen[5].body["rooms"], &seen[6].body["rooms"]), (&json!("m0"), &json!("all")));
+        }
+        for (got, said) in [
+            (refusal(mem.recall_rooms("q", "u", "kitchen", &none).await), rooms_refused(r#""kitchen""#)),
+            (
+                refusal(mem.recall_opts("q", "u", &RecallOpts { room: Some("m3".into()), ..Default::default() }).await),
+                r#"room must be one room name like "m0" or "n1", got "m3"."#.to_string(),
+            ),
+            (
+                refusal(mem.recall_rooms("q", "u", Rooms::None, &RecallOpts { room: Some("m0".into()), ..Default::default() }).await),
+                "room names a room to look in, and Rooms::None looks in none: pass one or the other.".to_string(),
+            ),
+            (
+                refusal(mem.open_work("q", "u", &LookOpts { rooms: Some("m9".into()), ..Default::default() }).await),
+                rooms_refused(r#""m9""#),
+            ),
+        ] {
+            assert_eq!(got, said, "a name that is no room is refused in the words it was");
+        }
+        assert_eq!(count(&seen), 7);
+    }
+
+    #[tokio::test(flavor = "current_thread")]
+    async fn a_client_with_no_model_sends_the_rooms_and_the_service_answers() {
+        let (base, seen) = scripted(vec![(200, r#"{"long_term":{"memories":[]}}"#)]);
+        let mem = Client::with_base_url(KEY, &base).with_model("").with_tz(9.0).unwrap();
+        mem.recall_rooms("q", "u", "m0", &RecallOpts::default()).await.unwrap();
+        assert_eq!(seen.lock().unwrap()[0].body["rooms"], "m0");
+    }
+
+    #[tokio::test(flavor = "current_thread")]
+    async fn a_400_for_a_room_named_is_raised_as_it_came_and_nothing_is_asked_again() {
+        let refusal_body = json!({"type": "error", "error": {"type": "invalid_request_error", "message": SERVICE_NO_ROOMS,
+                                                              "request_id": "req_nr"}})
+        .to_string();
+        let opened = r#"{"work_id":"w-1","memories":[],"steps_left":5}"#;
+        let (base, seen) = scripted(vec![
+            (400, refusal_body.as_str()),
+            (400, refusal_body.as_str()),
+            (400, refusal_body.as_str()),
+            (400, refusal_body.as_str()),
+            (200, opened),
+            (400, refusal_body.as_str()),
+        ]);
+        let mem = Client::with_base_url(KEY, &base).with_model("scroll-2").with_tz(9.0).unwrap();
+        let none = RecallOpts::default();
+        let answers = [
+            mem.recall_rooms("q", "u", "m0", &none).await.map(|_| ()),
+            mem.open_work("q", "u", &LookOpts { rooms: Some(Rooms::All), ..Default::default() }).await.map(|_| ()),
+            mem.work_search("w-1", "q", "u", &LookOpts { rooms: Some("m0".into()), ..Default::default() }).await.map(|_| ()),
+            mem.sleep_read("u", &SleepReadOpts { room: Some("n1".into()), ..Default::default() }).await.map(|_| ()),
+        ];
+        let mut said = Vec::new();
+        for a in answers {
+            match a {
+                Err(WosError::Api { status: 400, message }) => said.push(message),
+                other => panic!("expected the service's 400, got {other:?}"),
+            }
+        }
+        assert_eq!(count(&seen), 4, "a refusal is not sent again, with the room or without it");
+        for m in &said {
+            assert_eq!(*m, format!("{SERVICE_NO_ROOMS} (request_id: req_nr)"), "the service's words, as they came");
+        }
+        let tools = mem.memory_tools_preset("u", None, "S-2").unwrap();
+        tools.begin("what should I cook").await.unwrap();
+        let s = tools.run("memory_search", &json!({"query": "Theo", "rooms": "m0"})).await.unwrap();
+        assert_eq!(
+            s,
+            format!("Refused: [400] {SERVICE_NO_ROOMS} (request_id: req_nr)"),
+            "the model that named the room reads the refusal, in the words Python and TypeScript give it"
+        );
+        let paths: Vec<String> =
+            seen.lock().unwrap().iter().map(|x| x.path.trim_start_matches("/api/v1/memory/").to_string()).collect();
+        assert_eq!(paths, ["recall", "work/open", "work/search", "sleep", "work/open", "work/search"]);
+    }
+
+    /// A server that holds the settings answer until the work has been asked for, or 3 s.
+    fn holding_server() -> (String, Arc<Mutex<Vec<String>>>) {
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let base = format!("http://{}", listener.local_addr().unwrap());
+        let order = Arc::new(Mutex::new(Vec::new()));
+        let opened = Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let o = order.clone();
+        std::thread::spawn(move || {
+            for sock in listener.incoming() {
+                let Ok(mut sock) = sock else { return };
+                let (o, opened) = (o.clone(), opened.clone());
+                std::thread::spawn(move || loop {
+                    let mut buf = Vec::new();
+                    let mut part = [0u8; 4096];
+                    let head_end = loop {
+                        match sock.read(&mut part) {
+                            Ok(0) | Err(_) => return,
+                            Ok(n) => buf.extend_from_slice(&part[..n]),
+                        }
+                        if let Some(i) = buf.windows(4).position(|w| w == b"\r\n\r\n") {
+                            break i + 4;
+                        }
+                    };
+                    let head = String::from_utf8_lossy(&buf[..head_end]).to_string();
+                    let len = head
+                        .lines()
+                        .find_map(|l| l.to_ascii_lowercase().strip_prefix("content-length:").map(|v| v.trim().parse::<usize>().unwrap_or(0)))
+                        .unwrap_or(0);
+                    while buf.len() < head_end + len {
+                        match sock.read(&mut part) {
+                            Ok(0) | Err(_) => return,
+                            Ok(n) => buf.extend_from_slice(&part[..n]),
+                        }
+                    }
+                    let path = head.split_whitespace().nth(1).unwrap_or("").split('?').next().unwrap_or("").to_string();
+                    let body = match path.as_str() {
+                        "/api/v1/memory/settings" => {
+                            let t0 = std::time::Instant::now();
+                            while !opened.load(std::sync::atomic::Ordering::SeqCst) && t0.elapsed().as_secs() < 3 {
+                                std::thread::sleep(std::time::Duration::from_millis(5));
+                            }
+                            let after = opened.load(std::sync::atomic::Ordering::SeqCst);
+                            o.lock().unwrap().push(if after { "name, after the work was asked for" } else { "name, alone" }.to_string());
+                            r#"{"default_speakers":{"assistant":"Kai"}}"#
+                        }
+                        "/api/v1/memory/history" => {
+                            o.lock().unwrap().push("history".to_string());
+                            r#"{"turns":[]}"#
+                        }
+                        _ => {
+                            o.lock().unwrap().push("open".to_string());
+                            opened.store(true, std::sync::atomic::Ordering::SeqCst);
+                            r#"{"work_id":"w-1","memories":[]}"#
+                        }
+                    };
+                    let resp = format!("HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\n\r\n{body}", body.len());
+                    if sock.write_all(resp.as_bytes()).is_err() {
+                        return;
+                    }
+                });
+            }
+        });
+        (base, order)
+    }
+
+    #[tokio::test(flavor = "current_thread")]
+    async fn begin_asks_for_the_assistants_name_and_opens_the_work_without_one_waiting_for_the_other() {
+        let (base, order) = holding_server();
+        let mem = Client::with_base_url(KEY, &base).with_model("scroll-2");
+        let tools = mem.memory_tools("u", None).unwrap().with_speakers(true);
+        tools.begin("what did kai say").await.unwrap();
+        assert_eq!(*order.lock().unwrap(), ["history", "open", "name, after the work was asked for"]);
     }

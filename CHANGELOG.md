@@ -6,6 +6,85 @@ One entry per release, covering all three SDKs (Python · TypeScript · Rust).
 same surface, same day. Patch releases are additive (new options, hardening,
 docs); nothing is removed or reordered within a minor line.
 
+## 2.2.56 — 2026-12-18
+
+**Rooms are Scroll 2's, `search` takes `expand`, Rust keeps a 409's `outcome`, the memory tools' `begin` can send its two calls at once, and the sleep is 1.0.5.**
+
+- `recall`, `open_work` (`openWork`), `work_search` (`workSearch`) and `sleep_read`
+  (`sleepRead`) refuse `rooms` and `room` on a model other than scroll-2 before anything is
+  sent: `model "tablet-2" has no rooms (the last three days by part of the day are Scroll 2's):
+  leave out rooms and room.`, naming `rooms` for the work calls and `room` for `sleep_read`. In
+  Rust that is `recall_rooms`, `recall_opts` with a `room`, a `recall_with` body that holds
+  either, `open_work`, `work_search` and `sleep_read`. All three sent them. `rooms=False`
+  (`rooms: false` in TypeScript, `Rooms::None` in Rust) and a call that names no room go out as
+  before, and so does a client whose model is the empty string, which sends none (a client that
+  names no model is on `tablet-2`, and is refused). The refusal is a `ValueError` in
+  Python and an `Error` in TypeScript, so `except WosError` (`instanceof WosError`) does not
+  catch it; in Rust it is a `WosError::Api` with status 400.
+- The memory tools offer `memory_search`'s `rooms` only on a model that keeps rooms, and
+  `memory_tools` (`memoryTools`) refuses `rooms` for one that keeps none. Every preset is on
+  scroll-2, so the definitions `memory_tools` gives are the ones 2.2.55 gave, to the byte.
+  Python's `MemoryTools` and `AsyncMemoryTools` and TypeScript's `MemoryTools`, built directly on
+  a client of another model (`tablet-2` is the default), leave `rooms` out of `memory_search`,
+  where 2.2.55 offered it.
+- The READMEs and the notes on `recall` and `search` say the rooms are Scroll 2's, where
+  they said "from Scroll 2 on".
+- `search` and `search_full` (`searchFull`) take `expand`, and so does `search_self`
+  (`searchSelf`) in Python and TypeScript: `true` widens each match to the passage of its
+  conversation, and `false` keeps single memories. Left out, or null, nothing is sent and the
+  model decides: Scroll 2 widens and Tablet 2 does not. A value that is not true or false is
+  refused before sending. In Rust it is `SearchOpts::expand`, read by `search_opts`,
+  `search_full` and `search_full_with`, so code that builds `SearchOpts` without
+  `..Default::default()` needs it now. It was reachable before only through `extra` (the
+  `_with` calls in Rust), and a null there now is not sent either.
+- The three clients' READMEs have a new section, "Asking again and wider passages": each `verify`
+  pass adds up to `limit` memories not yet returned, and the passes stop early only when one
+  finds nothing new or fails, so on a store with more matches than that every pass runs. Raise it
+  when the first answer falls short, not on every search.
+- A 409 for a repeated idempotency key says what became of the first attempt, and the READMEs
+  say how to read it: `"unknown"` means check before sending it again under a new key, and
+  `"stored"` means the first attempt was stored and only its answer was not kept, so do not
+  send it again. Python and TypeScript already kept it in the error's `details`
+  (`(e.details or {}).get("outcome")`, `e.details?.outcome`). Rust dropped it and now keeps it:
+  `e.outcome()`, `None` on any other error. The READMEs' "Automatic retries" add that a write
+  the client sent again after a 408, 502, 503 or 504 or a connection error can end in that 409
+  for its key.
+- Search checks its options in one order in all three: `max_images`, `verify`, `expand`, `tz`,
+  then the filters, then `limit`. Python checked the filters and `limit` before the options, and
+  Rust checked `limit` first and the filters before `tz`, so a call with two of these wrong
+  could name another mistake than TypeScript did.
+- TypeScript: a `fetch` of yours is handed its own copy of the headers each time. One that set
+  or deleted a header in place changed every later request of that client, and requests in
+  flight together shared the one object.
+- TypeScript: an option left `undefined` lets the same key in `extra` through, as `None` does
+  in Python. It was dropped, while the check had passed on the value in `extra`.
+- Rust: `verify`, `max_images` and `recall`'s `short_term_limit` show a whole float as Python
+  does (`got 1.`), where they showed `got 1.0.`, and so does the new `expand`.
+- The memory tools' `begin` asks for the assistant's name and opens the work at once, where it
+  waited for the one before sending the other: with `speakers` on and no `assistant` given, a
+  turn starts one round trip sooner. Rust, TypeScript and Python's `AsyncMemoryTools` on asyncio
+  send them at once; Python's `MemoryTools`, and the async tools on another loop, send them in
+  turn as before.
+- An llm skill's instructions are marked for an Anthropic caller's prompt cache, as the
+  router's own prompt is: a skill called again while the cache holds them reads them at the
+  cached price, and the call that writes them pays 1.25 times the input price for them on the
+  five-minute cache, twice it on a caller set to the hour. Instructions under 512 bytes are not
+  marked, and no call is spent counting them; marked ones shorter than the model caches cost
+  what they did, as the provider ignores the mark. A caller of your own sees their length in
+  bytes in `system_tokens` (`systemTokens` in TypeScript), where it saw none; for the router's
+  prompt it is still the tokens counted.
+- Python's `AsyncClient` on asyncio keeps one connection pool for the model calls of a sleep, a
+  sleep estimate, an `ask` or a `run_skill`, closed when it ends, where each call opened its own;
+  `anthropic_caller` and `openai_caller` keep up to 200 connections for a sync call, as many as a
+  sleep has readers, where past 10 they dropped them with a warning. TypeScript and Rust change
+  nothing in the sleep but its version.
+- Rust's `rust-version` is 1.85, where it said 1.83: the dependencies a fresh build resolves
+  (tokio, hyper-rustls, getrandom) already needed 1.85. The crate is built and tested with
+  1.85.0. Its `Cargo.lock` moves `pin-project-lite` from 0.2.17, which was yanked, to 0.2.19,
+  and moves the icu crates back from 2.2 to 2.1, `idna_adapter` from 1.2.2 to 1.2.1 and `wasip2`
+  from 1.0.3 to 1.0.1, the newest that 1.85 builds. The crate's dependents resolve their own.
+- `SLEEP_VERSION` is `1.0.5`.
+
 ## 2.2.55 — 2026-12-10
 
 **A skill's `integer` field takes the whole numbers every client holds exactly, a router keeps a day's counts for 100,000 stores, Python sends a login that is a user alone, and the sleep is 1.0.4.**

@@ -9,6 +9,9 @@ fn search_fields(mut obj: serde_json::Map<String, serde_json::Value>, opts: &Sea
     if let Some(n) = opts.max_images {
         obj.insert("max_images".into(), serde_json::json!(n));
     }
+    if let Some(e) = opts.expand {
+        obj.insert("expand".into(), serde_json::json!(e));
+    }
     obj
 }
 
@@ -213,7 +216,7 @@ impl Client {
         self.supersede(old_memory_id, new_content, user_id, &WriteOpts::default(), Some(idempotency_key)).await
     }
 
-    /// Search a store's memories; for an LLM's context use [`Client::recall`], which also brings the recent turns and, from Scroll 2 on, the last three days.
+    /// Search a store's memories; for an LLM's context use [`Client::recall`], which also brings the recent turns and, on Scroll 2, the last three days.
     pub async fn search(&self, query: &str, user_id: impl Into<Option<&str>>, limit: usize) -> Result<Vec<Memory>, WosError> {
         self.search_with(query, user_id, limit, serde_json::json!({})).await
     }
@@ -230,13 +233,19 @@ impl Client {
     ) -> Result<serde_json::Value, WosError> {
         obj.insert("user_id".into(), serde_json::json!(self.uid(user_id)?));
         obj.insert("query".into(), serde_json::json!(query));
-        check_search_limit(limit)?;
-        obj.insert("max_results".into(), serde_json::json!(limit));
+        // A null would turn off the model's own default, which leaving it out keeps.
+        if obj.get("expand").is_some_and(|v| v.is_null()) {
+            obj.remove("expand");
+        }
+        // The same order as the other two clients: the options, then the filters, then the count.
         let mut body = serde_json::Value::Object(obj);
         check_body_count(&body, "max_images", MAX_IMAGES_MAX)?;
         check_body_count(&body, "verify", VERIFY_MAX)?;
-        check_filters(&body)?;
+        check_body_flag(&body, "expand")?;
         check_body_tz(&body)?;
+        check_filters(&body)?;
+        check_search_limit(limit)?;
+        body["max_results"] = serde_json::json!(limit);
         self.default_tz(&mut body);
         self.post("/api/v1/memory/search", body).await
     }
@@ -271,7 +280,7 @@ impl Client {
         self.search_self_with(query, user_id, limit, serde_json::json!({})).await
     }
 
-    /// One-call context for an LLM: recent turns, long-term memories and the context around them, and from Scroll 2 on the last three days by part of the day.
+    /// One-call context for an LLM: recent turns, long-term memories and the context around them, and on Scroll 2 the last three days by part of the day.
     pub async fn recall(&self, query: &str, user_id: impl Into<Option<&str>>) -> Result<RecallResponse, WosError> {
         self.recall_with(query, user_id, serde_json::json!({})).await
     }
@@ -303,7 +312,8 @@ impl Client {
         Ok(extra)
     }
 
-    /// [`Client::recall_opts`] that also looks in the rooms.
+    /// [`Client::recall_opts`] that also looks in the rooms, on Scroll 2. Another model has none, and a client on one
+    /// refuses them before sending.
     pub async fn recall_rooms(
         &self, query: &str, user_id: impl Into<Option<&str>>, rooms: impl Into<Rooms>, opts: &RecallOpts,
     ) -> Result<RecallResponse, WosError> {
@@ -337,6 +347,10 @@ impl Client {
         check_filters(&body)?;
         check_body_tz(&body)?;
         self.default_tz(&mut body);
+        // A room named, by recall_rooms, RecallOpts::room or the body given here.
+        if let Some(obj) = body.as_object() {
+            no_rooms_in(obj, &self.model, "rooms and room")?;
+        }
         let v = self.post("/api/v1/memory/recall", body).await?;
         serde_json::from_value(v).map_err(|e| WosError::Api { status: 200, message: format!("invalid recall response: {e}") })
     }

@@ -46,8 +46,8 @@ async fn main() -> Result<(), WosError> {
 | `update(old_memory_id, new_content, user_id)` | Replace a fact that changed. The old version stays in its history. |
 | `*_idempotent` | The same writes with an idempotency key of your own. |
 | **Read** | |
-| `recall(query, user_id)` · `recall_opts` · `recall_with` | The recent turns, the memories that match and the conversation around the best one, in one call. From Scroll 2 on, the last three days by part of the day too. |
-| `search(query, user_id, limit)` · `search_opts` · `search_with` | The memories that match, best first. `limit` caps these; the assistant's own words and image memories, when there are any, follow them (with `filters`, the assistant's words are left out). For an LLM's context, use `recall`. |
+| `recall(query, user_id)` · `recall_opts` · `recall_with` | The recent turns, the memories that match and the conversation around the best one, in one call. On Scroll 2, the last three days by part of the day too. |
+| `search(query, user_id, limit)` · `search_opts` · `search_with` | The memories that match, best first. `limit` caps these, and each `verify` pass adds up to `limit` more; the assistant's own words and image memories, when there are any, follow them (with `filters`, the assistant's words are left out). For an LLM's context, use `recall`. |
 | `search_full` · `search_full_with` | The same search with each part kept apart, `images` and `verify_used` included. |
 | `search_self` · `search_self_with` | The assistant's own words, kept apart from what others said. |
 | `history(user_id)` | The recent conversation. |
@@ -116,8 +116,9 @@ mem.add_turn(&user_message, &reply, "alice").await?;
 ```
 
 Each row of `context_rows()` starts with `[before] `, `[match] ` or `[after] `: where it
-sits next to the best memory. Keep every list in the order it arrives. From Scroll 2 on, the rooms' memories, from the last three days, come in
-`room_memories()`; on a model before it that list is empty.
+sits next to the best memory. Keep every list in the order it arrives. On Scroll 2 the rooms' memories, from the last three days, come in
+`room_memories()`. Rooms are Scroll 2's: another model has none, and a client on another model refuses a call that names one before
+it is sent.
 
 ## Who said it (speakers)
 
@@ -205,6 +206,23 @@ photo, and it can remove the whole memory with it: call it with `preview` set fi
   the stores that spent the most, and the balance. It is free, and works at a zero balance.
   Where only an admin key sees the stores, `stores` is empty and `stores_admin_only` is true.
 
+## Asking again and wider passages
+
+`verify` (0-3) asks the same question again past the memories already returned, and
+each pass adds up to `limit` more. The passes stop early only when one finds nothing
+new or fails, so on a store with more matches than that every pass runs: raise it when
+the first answer falls short, not on every search. `search_full` reports the passes in `verify_used`.
+
+`expand: Some(true)` widens each match to the passage of its conversation, and `Some(false)` keeps single memories. Left out, the model decides: Scroll 2
+widens and Tablet 2 does not. A `speaker` filter turns it off.
+
+```rust
+use wontopos::SearchOpts;
+
+let opts = SearchOpts { verify: Some(1), expand: Some(true), ..Default::default() };
+let hits = mem.search_opts("when did alice move?", "alice", 10, &opts).await?;
+```
+
 ## Recall caching
 
 Opt in per search and a repeated query reuses the previous result at 10% of the
@@ -250,12 +268,17 @@ Built in, no configuration needed:
   as POST (`create_store`, `add_speaker`, `delete`, `delete_all`) get 429, that 409 and
   connect-level failures only. Twice, with exponential backoff + jitter, honoring the
   server's `Retry-After` up to 30s. Tune with `client.with_retries(n)`; `0` disables.
+  A write sent again after a 408, 502, 503 or 504 or a connection error can end in a 409 for
+  its key, as under Your own retries: `e.outcome()` says what became of the first attempt,
+  and `"stored"` means it was stored, so do not send it again.
 - **Your own retries** — the `*_idempotent` methods take a key of yours, for a retry that
   is yours (a job that is re-run, a queue that redelivers). The service keeps a key for 24
   hours and answers a repeat with the first response, marked `"replayed": true`. When the
   first attempt did not come back with an answer, so whether it was applied is not known,
   a repeat is refused with a 409 rather than stored twice: check before sending
-  it again under a new key. Derive the key from what you store
+  it again under a new key. The error's `outcome()` says which case it is: `"unknown"` is
+  this one, and `"stored"` means the first attempt was stored and only its answer was not
+  kept, so do not send it again. Derive the key from what you store
   (`format!("import:{}", row.id)`), never a constant.
 - **Redirects refused** — the API key never follows a 3xx to another host.
 - **Timeouts** — 30s per attempt and 10s connect by default, and 200s for `add`,
@@ -289,7 +312,8 @@ Any non-2xx response is `WosError::Api { status, message }`.
 `e.code()` is the service's own name for the failure when it sent one, such
 as `self_version_conflict` or `sleep_expired`. `e.conflicts_with()` is the existing
 store id a `409` says this store's id collides with; retrying cannot fix that one, and
-it is `None` on every other error. When the server sent a request id, `message` carries
+it is `None` on every other error. On a `409` for a repeated idempotency key,
+`e.outcome()` is what became of the first attempt (see Reliability). When the server sent a request id, `message` carries
 `(request_id: ...)` — include it when contacting support.
 
 On a `402`, `e.reason()` is why: `tier_cap_reached` (the month's spend cap for the
@@ -298,7 +322,8 @@ account's tier), or on a key in a subscription's workspace `weekly_limit_reached
 subscription week resets, on a 402 that said this week is used up.
 
 These values ride at the very end of `message`, as ` [code: <code>]`,
-` [conflicts_with: <store id>]`, ` [reason: <reason>]` and then ` [resets_at: <time>]`,
+` [conflicts_with: <store id>]`, ` [reason: <reason>]`, ` [resets_at: <time>]` and then
+` [outcome: <outcome>]`,
 each only when the answer carried it; the accessors read them from there, and `Display`
 (`{e}`) leaves them out.
 
@@ -349,7 +374,7 @@ data to fix it.
 ## Changelog
 
 The three clients release in lockstep — same version, same surface, same day. Patch
-releases are additive. Eighteen inside 2.2 were not, deliberately and each with its
+releases are additive. Nineteen inside 2.2 were not, deliberately and each with its
 reason; the changelog lists them.
 
 See [CHANGELOG.md](https://github.com/wontopos/wontopos-rust/blob/main/CHANGELOG.md).

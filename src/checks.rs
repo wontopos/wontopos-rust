@@ -155,6 +155,36 @@ pub(crate) const VERIFY_MAX: usize = 3;
 pub(crate) const RECENT_TURNS: usize = 50;
 pub(crate) const RECENT_TURNS_MAX: usize = 100;
 pub(crate) const WINDOW_MODELS: [&str; 1] = ["scroll-2"];
+/// The models that keep rooms, the last three days by part of the day. On any other, a call that names a room is
+/// refused before it is sent.
+pub(crate) const ROOM_MODELS: [&str; 1] = ["scroll-2"];
+
+/// A client with no model sends none, and the service's own default answers: it is not refused here.
+pub(crate) fn has_rooms(model: &str) -> bool {
+    model.is_empty() || ROOM_MODELS.contains(&model.to_lowercase().as_str())
+}
+
+/// The last check a call makes, in all three clients: every other argument is refused first.
+pub(crate) fn no_rooms_in(body: &serde_json::Map<String, serde_json::Value>, model: &str, named: &str) -> Result<(), WosError> {
+    let names = |k: &str| body.get(k).is_some_and(|v| !v.is_null() && *v != serde_json::json!(false));
+    if names("room") || names("rooms") {
+        return no_rooms(model, named);
+    }
+    Ok(())
+}
+
+pub(crate) fn no_rooms(model: &str, named: &str) -> Result<(), WosError> {
+    if has_rooms(model) {
+        return Ok(());
+    }
+    if !valid_model(model) {
+        return Err(invalid_model(model));
+    }
+    Err(refused(format!(
+        "model {} has no rooms (the last three days by part of the day are Scroll 2's): leave out {named}.",
+        js_quote(model)
+    )))
+}
 pub(crate) fn check_search_limit(limit: usize) -> Result<(), WosError> {
     if !(SEARCH_LIMIT_MIN..=SEARCH_LIMIT_MAX).contains(&limit) {
         return Err(refused(format!(
@@ -184,7 +214,14 @@ pub(crate) fn check_body_count(body: &serde_json::Value, name: &str, max: usize)
     let Some(v) = body.get(name).filter(|v| !v.is_null()) else { return Ok(()) };
     match v.as_u64() {
         Some(n) if n <= max as u64 => Ok(()),
-        _ => Err(WosError::Api { status: 400, message: format!("{name} must be an integer between 0 and {max}, got {v}.") }),
+        _ => Err(refused(format!("{name} must be an integer between 0 and {max}, got {}.", js_json(v)))),
+    }
+}
+
+pub(crate) fn check_body_flag(body: &serde_json::Value, name: &str) -> Result<(), WosError> {
+    match body.get(name) {
+        None | Some(serde_json::Value::Null | serde_json::Value::Bool(_)) => Ok(()),
+        Some(v) => Err(refused(format!("{name} must be true or false, got {}.", js_json(v)))),
     }
 }
 
@@ -504,6 +541,10 @@ pub(crate) fn recall_extra(opts: &RecallOpts) -> Result<serde_json::Map<String, 
 
 pub(crate) fn valid_model(model: &str) -> bool {
     !model.is_empty() && model.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '-'))
+}
+
+pub(crate) fn invalid_model(model: &str) -> WosError {
+    WosError::Api { status: 400, message: format!("invalid model name: {model:?} (letters, digits, '.', '_', '-' only)") }
 }
 
 pub(crate) fn normalize_image_b64(s: &str) -> String {

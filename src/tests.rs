@@ -955,7 +955,7 @@
         let (base, seen) = mock_server_recording(vec![http("200 OK", "", payload)]);
         let mem = Client::with_base_url("wos-test-xxxxxxxxxx", &base);
         let r = mem
-            .search_full("q", "alice", 10, &SearchOpts { verify: Some(2), max_images: Some(3) })
+            .search_full("q", "alice", 10, &SearchOpts { verify: Some(2), max_images: Some(3), ..Default::default() })
             .await
             .unwrap();
         assert_eq!(r.memories.len(), 1);
@@ -986,7 +986,7 @@
     async fn search_opts_names_verify_and_max_images() {
         let (base, seen) = mock_server_recording(vec![http("200 OK", "", "{\"memories\":[]}")]);
         let mem = Client::with_base_url("wos-test-xxxxxxxxxx", &base);
-        mem.search_opts("q", "alice", 10, &SearchOpts { verify: Some(2), max_images: Some(5) })
+        mem.search_opts("q", "alice", 10, &SearchOpts { verify: Some(2), max_images: Some(5), ..Default::default() })
             .await
             .unwrap();
         let reqs = seen.lock().unwrap();

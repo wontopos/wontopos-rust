@@ -137,3 +137,28 @@
         assert_eq!(ctype, "image/png");
         assert_eq!(hits.load(Ordering::SeqCst), 2);
     }
+
+    #[tokio::test(flavor = "current_thread")]
+    async fn a_repeated_key_409_says_what_became_of_the_first_attempt() {
+        let said = |outcome: &str| {
+            format!(
+                "{{\"type\":\"error\",\"error\":{{\"type\":\"conflict_error\",\"message\":\"The first request with this \
+                 Idempotency-Key did not come back with an answer.\",\"request_id\":\"req_k\",\"idempotency_key\":\"k1\",\
+                 \"outcome\":\"{outcome}\"}}}}"
+            )
+        };
+        let (base, hits) = mock_server(vec![
+            http("409 Conflict", "", &said("unknown")),
+            http("409 Conflict", "", &said("stored")),
+            http("400 Bad Request", "", "{\"error\":{\"type\":\"invalid_request_error\",\"message\":\"no\",\"outcome\":\"stored\"}}"),
+        ]);
+        let mem = Client::with_base_url("wos-test-xxxxxxxxxx", &base);
+        let e = mem.add_idempotent("x", "alice", serde_json::json!({}), "k1").await.unwrap_err();
+        assert_eq!((e.kind(), e.outcome(), e.code()), (ErrorKind::Conflict, Some("unknown"), None));
+        assert!(!e.to_string().contains("outcome"), "the carried value stays out of the text: {e}");
+        let e = mem.add_idempotent("x", "alice", serde_json::json!({}), "k1").await.unwrap_err();
+        assert_eq!(e.outcome(), Some("stored"));
+        let e = mem.add_idempotent("x", "alice", serde_json::json!({}), "k2").await.unwrap_err();
+        assert_eq!(e.outcome(), None, "only a 409 carries it");
+        assert_eq!(hits.load(Ordering::SeqCst), 3, "none of them is sent again");
+    }

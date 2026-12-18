@@ -27,12 +27,13 @@
             include_superseded: Some(true),
             ..Default::default()
         };
-        mem.recall_opts("q", "u", &every).await.unwrap();
+        let rooms = mem.with_model("scroll-2");
+        rooms.recall_opts("q", "u", &every).await.unwrap();
         mem.recall_opts("q", "u", &RecallOpts::default()).await.unwrap();
         let one = RecallOpts { room: Some("m0".into()), ..Default::default() };
-        mem.recall_rooms("q", "u", ["a1"], &one).await.unwrap();
+        rooms.recall_rooms("q", "u", ["a1"], &one).await.unwrap();
         let plain = Client::with_base_url(KEY, &base);
-        plain.recall_opts("q", "u", &one).await.unwrap();
+        plain.with_model("scroll-2").recall_opts("q", "u", &one).await.unwrap();
         plain.recall_opts("q", "u", &RecallOpts { filters: Some(Value::Null), ..Default::default() }).await.unwrap();
         let seen = seen.lock().unwrap();
         assert!(seen.iter().all(|s| s.path == "/api/v1/memory/recall"));
@@ -51,9 +52,12 @@
         assert_eq!(
             seen[2].body,
             json!({"user_id": "u", "query": "q", "tz": 9, "rooms": ["a1"], "room": {"days_ago": 0, "slot": 0},
-                   "tz_offset_minutes": 540})
+                   "tz_offset_minutes": 540, "short_term_limit": 50})
         );
-        assert_eq!(seen[3].body, json!({"user_id": "u", "query": "q", "room": {"days_ago": 0, "slot": 0}}));
+        assert_eq!(
+            seen[3].body,
+            json!({"user_id": "u", "query": "q", "room": {"days_ago": 0, "slot": 0}, "short_term_limit": 50})
+        );
         assert_eq!(seen[4].body, json!({"user_id": "u", "query": "q"}), "a null filter is not sent");
     }
 

@@ -2095,15 +2095,20 @@ impl Client {
             .clone()
             .or_else(|| def.caller.as_ref().and_then(|_| caller.model().map(|m| js_trim(m).to_string())))
             .unwrap_or_else(|| st.skill_model.clone());
+        let instructions = def.instructions.clone().unwrap_or_default();
+        // The skill's instructions are the same on every call, as the router's prompt is, so they are marked for the
+        // provider's prompt cache. Their length in bytes stands in for a count: a token is at least a byte, so under
+        // 512 bytes they are too short to cache, and a mark on fewer tokens than the provider caches is ignored at
+        // no cost. No call is spent counting them.
         let call = ModelCall {
             purpose: CallPurpose::Skill,
             model,
-            system: vec![def.instructions.clone().unwrap_or_default()],
+            system_tokens: Some(instructions.len() as u64),
+            system: vec![instructions],
             user: skill_turn(&ctx.request, &ctx.note, &input),
             max_tokens: def.max_tokens.unwrap_or(SKILL_MAX_TOKENS),
             effort: def.effort.clone(),
             schema: None,
-            system_tokens: None,
             deadline: run.deadline(),
         };
         let got = self.call_model(&*caller, &call, run, &mut usage.skill).await?;

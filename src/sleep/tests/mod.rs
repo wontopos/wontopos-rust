@@ -792,7 +792,7 @@ fn the_settings_are_the_reference_ones() {
     );
     assert_eq!((SLEEP_PAGE_TOKENS, SLEEP_LINE_FRAME, SLEEP_MAX_TOKENS), (20_000, 12, 16_000));
     assert_eq!((SLEEP_IN_PER_100, SLEEP_OUT_PER_100, SLEEP_MARGIN, SLEEP_ESTIMATE_PRICES), (172, 7, 0.15, (2.0, 10.0)));
-    assert_eq!((SLEEP_ESTIMATE_MODEL, SLEEP_VERSION, crate::SLEEP_VERSION), ("claude-sonnet-5-5", "1.0.4", "1.0.4"));
+    assert_eq!((SLEEP_ESTIMATE_MODEL, SLEEP_VERSION, crate::SLEEP_VERSION), ("claude-sonnet-5-5", "1.0.5", "1.0.5"));
     let o = SleepOpts::default();
     assert_eq!((o.being.as_str(), o.prompt.as_str(), o.done, o.max_tokens), ("the assistant", "", true, 16_000));
     assert_eq!((o.line_time, o.settings), (SleepLineTime::CreatedAt, s));
@@ -1606,7 +1606,7 @@ async fn the_estimate_reads_counts_and_prices_and_the_sleep_reads_on_under_its_s
     let frame = sleep_tokens(SLEEP_DIGEST) + sleep_tokens("") + sleep_tokens("1: (empty)\n2: (empty)\n3: (empty)\n4: (empty)");
     let (sent, written) = (((tokens + frame) * 172).div_ceil(100), (tokens * 7).div_ceil(100));
     let basis = |prices: [f64; 2]| {
-        json!({"sleep_version": "1.0.4", "model": "claude-sonnet-5-5", "effort": "high", "prompt_caching": false,
+        json!({"sleep_version": "1.0.5", "model": "claude-sonnet-5-5", "effort": "high", "prompt_caching": false,
                "margin": 0.15, "prices": prices})
     };
     let cost = round_to((sent as f64 * 1.0 + written as f64 * 5.0) * 1.15 / 1_000_000.0, 6);
